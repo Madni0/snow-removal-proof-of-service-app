@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snow route - proof of service (office view)</title>
+<style>
+  :root { --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --ok:#15803d; --okbg:#dcfce7; --run:#b45309; --runbg:#fef3c7; --due:#475569; --duebg:#f1f5f9; --acc:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, system-ui, sans-serif; color:var(--ink); background:#f8fafc; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 22px; background:#0f172a; color:#fff; }
+  header h1 { font-size:18px; margin:0; font-weight:700; }
+  header small { color:#94a3b8; font-weight:500; display:block; font-size:12px; margin-top:2px; }
+  .chain { font-size:13px; font-weight:600; padding:6px 10px; border-radius:999px; background:#14532d; color:#bbf7d0; }
+  .chain.bad { background:#7f1d1d; color:#fecaca; }
+  main { padding:16px 22px 320px; display:grid; gap:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .card h2 { font-size:13px; letter-spacing:.04em; text-transform:uppercase; color:var(--mut); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:8px 4px; border-top:1px solid var(--line); }
+  tr:first-child td { border-top:none; }
+  .pill { font-size:12px; font-weight:700; padding:3px 9px; border-radius:999px; white-space:nowrap; }
+  .done { background:var(--okbg); color:var(--ok); } .run { background:var(--runbg); color:var(--run); } .due { background:var(--duebg); color:var(--due); }
+  tr.flash td { animation: flash 2.5s ease-out; }
+  @keyframes flash { from { background:#dcfce7; } to { background:transparent; } }
+  .visit { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .visit img { width:100%; border-radius:8px; display:block; aspect-ratio:4/3; object-fit:cover; background:#e2e8f0; }
+  .ph { position:relative; } .ph span { position:absolute; left:8px; bottom:8px; background:rgba(15,23,42,.8); color:#fff; font-size:12px; font-weight:600; padding:3px 8px; border-radius:6px; }
+  .facts { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-top:10px; font-size:13px; }
+  .facts div { background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  .facts b { display:block; font-size:11px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+  .msg { font-size:14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; }
+  .msg b { color:var(--acc); }
+  .muted { color:var(--mut); font-size:13px; }
+  a.claim { color:var(--acc); font-weight:600; font-size:13px; text-decoration:none; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Snow route: proof of service</h1><small>Office view &middot; demo with fictional sites &amp; data</small></div>
+  <div class="chain" id="chain" data-testid="chain">checking log&hellip;</div>
+</header>
+<main>
+  <section class="card"><h2>Tonight's route</h2><table id="sites" data-testid="sites"></table></section>
+  <section class="card" id="latestCard"><h2>Latest visit <a class="claim" href="/claim" style="float:right;text-transform:none;letter-spacing:0">Claim lookup &rarr;</a></h2><div id="latest" class="muted">No visits yet.</div></section>
+  <section class="card"><h2>Message to property manager <span style="text-transform:none;letter-spacing:0">(simulated)</span></h2><div id="outbox" class="muted">Nothing sent yet.</div></section>
+</main>
+<script>
+let lastSeen = {};
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function tick(){
+  try {
+    const [sites, feed] = await Promise.all([fetch('/api/sites').then(r=>r.json()), fetch('/api/feed?limit=1').then(r=>r.json())]);
+    const rows = sites.map(s => {
+      let pill;
+      if (s.in_progress) pill = '<span class="pill run">On site now</span>';
+      else if (s.done_today) pill = `<span class="pill done">Cleared ${esc(s.last_completed_local)}</span>`;
+      else pill = '<span class="pill due">Due</span>';
+      const key = s.in_progress ? 'run' : s.last_completed_at;
+      const flash = lastSeen[s.id] !== undefined && lastSeen[s.id] !== key;
+      lastSeen[s.id] = key;
+      return `<tr class="${flash?'flash':''}" data-testid="site-${s.id}"><td><b>${esc(s.name)}</b><div class="muted">${esc(s.address)}</div></td><td style="text-align:right">${pill}</td></tr>`;
+    });
+    document.getElementById('sites').innerHTML = rows.join('');
+    const c = feed.chain, chainEl = document.getElementById('chain');
+    chainEl.className = 'chain' + (c.ok ? '' : ' bad');
+    chainEl.textContent = c.ok ? `Log intact \u2713 ${c.records} locked records` : `Log altered! record #${c.broken_at_seq}`;
+    const v = feed.visits[0];
+    if (v) {
+      const status = v.status === 'completed' ? `Locked ${esc(v.completed_at_local)} &middot; ref ${esc(v.hash.slice(0,8))}` : 'In progress';
+      document.getElementById('latest').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><b style="font-size:16px">${esc(v.site_name)}</b><span class="pill ${v.status==='completed'?'done':'run'}" data-testid="latest-status">${status}</span></div>
+        <div class="visit">
+          <div class="ph">${v.before_url?`<img src="${v.before_url}">`:'<img>'}<span>Before ${esc(v.before_at_local)}</span></div>
+          <div class="ph">${v.after_url?`<img src="${v.after_url}">`:'<img>'}<span>After ${esc(v.after_at_local)}</span></div>
+        </div>
+        <div class="facts">
+          <div><b>Check-in</b>${esc(v.checkin_at_local)} &middot; ${esc(v.driver)}</div>
+          <div><b>GPS</b>${v.on_site?'On site':'OFF SITE'} &middot; ${Math.round(v.distance_m)} m</div>
+          <div><b>Work</b>${esc((v.services||[]).join(', ')||'-')}</div>
+          <div><b>Salt / weather</b>${v.salt_lb?Math.round(v.salt_lb)+' lb':'-'} &middot; ${esc(v.conditions||'-')}${v.temp_f!=null?' '+Math.round(v.temp_f)+'\u00b0F':''}</div>
+        </div>`;
+    }
+    const o = feed.outbox[0];
+    if (o) document.getElementById('outbox').innerHTML = `<div class="msg" data-testid="outbox"><b>To ${esc(o.to_name)}:</b> ${esc(o.body)}</div>`;
+  } catch(e) { console.log(e); }
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

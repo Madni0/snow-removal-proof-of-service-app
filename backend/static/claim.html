@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slip-and-fall claim lookup</title>
+<style>
+  :root { --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --ok:#15803d; --acc:#1d4ed8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: Inter, system-ui, sans-serif; color:var(--ink); background:#f8fafc; }
+  header { padding:16px 22px; background:#0f172a; color:#fff; }
+  header h1 { font-size:18px; margin:0; } header small { color:#94a3b8; font-size:12px; }
+  main { padding:16px 22px; display:grid; gap:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  form { display:grid; grid-template-columns: 1.3fr 1fr auto; gap:10px; align-items:end; }
+  label { font-size:12px; font-weight:600; color:var(--mut); display:grid; gap:4px; text-transform:uppercase; letter-spacing:.03em; }
+  select, input { font:inherit; font-size:15px; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; }
+  button { font:inherit; font-weight:700; font-size:15px; padding:10px 14px; border:0; border-radius:8px; background:var(--acc); color:#fff; cursor:pointer; }
+  .verdict { font-size:17px; font-weight:700; margin:0 0 4px; }
+  .ok { color:var(--ok); }
+  .row { display:grid; grid-template-columns: 92px 1fr 1fr; gap:10px; padding:10px 0; border-top:1px solid var(--line); align-items:center; font-size:14px; }
+  .row img { width:100%; border-radius:6px; aspect-ratio:4/3; object-fit:cover; }
+  .row .t { font-weight:700; font-size:16px; }
+  .imgs { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .muted { color:var(--mut); font-size:13px; }
+  .incident { display:grid; grid-template-columns: 92px 1fr; gap:10px; padding:10px 0; border-top:2px dashed #ef4444; color:#b91c1c; font-weight:700; }
+  @media print { form, .noprint { display:none; } body { background:#fff; } }
+</style>
+</head>
+<body>
+<header><h1>Slip-and-fall claim lookup</h1><small>Everything on file for a site around the reported time &middot; demo, fictional data</small></header>
+<main>
+  <section class="card">
+    <form id="f">
+      <label>Site<select id="site" data-testid="claim-site"></select></label>
+      <label>Reported fall (local time)<input id="at" type="datetime-local" data-testid="claim-at"></label>
+      <button data-testid="claim-go">Build report</button>
+    </form>
+  </section>
+  <section class="card" id="report" data-testid="claim-report" hidden></section>
+</main>
+<script>
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+fetch('/api/sites').then(r=>r.json()).then(s => {
+  document.getElementById('site').innerHTML = s.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+});
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const site = document.getElementById('site').value, at = document.getElementById('at').value;
+  const c = await fetch(`/api/claim?site_id=${site}&at=${encodeURIComponent(at)}`).then(r=>r.json());
+  const last = c.last_service_before;
+  const verdict = last
+    ? `<p class="verdict ok">Serviced ${c.minutes_since_last_service} min before the reported fall</p><p class="muted" style="margin:0">Last visit: ${esc(last.completed_at_local)} &middot; ${esc(last.services.join(', '))} &middot; ${Math.round(last.salt_lb)} lb salt &middot; ${esc(last.conditions)} ${last.temp_f!=null?Math.round(last.temp_f)+'\u00b0F':''} &middot; GPS ${Math.round(last.distance_m)} m from site</p>`
+    : `<p class="verdict" style="color:#b91c1c">No completed visit in the ${24} h before this time</p>`;
+  const rows = [];
+  let shownIncident = false;
+  const incidentRow = `<div class="incident"><div>${esc(c.incident_local.split(', ')[1])}</div><div>Reported fall</div></div>`;
+  for (const v of c.visits) {
+    if (!shownIncident && new Date(v.completed_at) > new Date(c.incident_at)) { rows.push(incidentRow); shownIncident = true; }
+    rows.push(`<div class="row"><div><div class="t">${esc(v.checkin_at_local)}&ndash;${esc(v.completed_at_local)}</div><div class="muted">${esc(v.driver)}</div></div>
+      <div>${esc(v.services.join(', '))}<div class="muted">${Math.round(v.salt_lb)} lb salt &middot; ${esc(v.conditions)} &middot; ref ${esc(v.hash.slice(0,8))}</div></div>
+      <div class="imgs"><img src="${v.before_url}"><img src="${v.after_url}"></div></div>`);
+  }
+  if (!shownIncident) rows.push(incidentRow);
+  const el = document.getElementById('report');
+  el.hidden = false;
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px"><div><b style="font-size:16px">${esc(c.site.name)}</b><div class="muted">${esc(c.incident_local)} (${esc(c.timezone)})</div></div>
+    <div class="muted" style="text-align:right" data-testid="claim-chain">${c.chain.ok ? '\u2713 Records locked at time of service, log unaltered' : '\u26a0 Log altered'}</div></div>
+    <div style="margin:12px 0">${verdict}</div>${rows.join('')}
+    <div class="noprint" style="margin-top:10px"><button onclick="window.print()">Print / save PDF</button></div>`;
+});
+</script>
+</body>
+</html>
