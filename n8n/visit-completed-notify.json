@@ -1,0 +1,46 @@
+{
+  "name": "Snow proof of service - visit completed -> email property manager",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "snow-visit-completed", "options": {} },
+      "id": "a1", "name": "Visit completed (from backend)", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0],
+      "webhookId": "snow-visit-completed"
+    },
+    {
+      "parameters": {
+        "conditions": { "options": { "caseSensitive": true, "typeValidation": "loose" }, "combinator": "and",
+          "conditions": [ { "id": "c1", "leftValue": "={{ $json.body.visit.on_site }}", "rightValue": 1, "operator": { "type": "number", "operation": "equals" } } ] },
+        "options": {}
+      },
+      "id": "a2", "name": "Checked in on site?", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "dispatch@example.com",
+        "toEmail": "={{ $json.body.site.manager_contact }}",
+        "subject": "={{ $json.body.site.name }}: lot cleared {{ $json.body.visit.completed_at }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body.message }}\n\nThis record was locked at the time of service (ref {{ $json.body.visit.hash.slice(0,8) }}).",
+        "options": {}
+      },
+      "id": "a3", "name": "Email property manager", "type": "n8n-nodes-base.emailSend", "typeVersion": 2.1, "position": [480, -100]
+    },
+    {
+      "parameters": {
+        "fromEmail": "dispatch@example.com",
+        "toEmail": "office@example.com",
+        "subject": "=Check-in {{ $json.body.visit.distance_m }} m from {{ $json.body.site.name }}",
+        "emailFormat": "text",
+        "text": "=Driver {{ $json.body.visit.driver }} completed a visit but checked in {{ $json.body.visit.distance_m }} m from the site. Please review before the record is sent to the client.",
+        "options": {}
+      },
+      "id": "a4", "name": "Alert office (off-site check-in)", "type": "n8n-nodes-base.emailSend", "typeVersion": 2.1, "position": [480, 100]
+    }
+  ],
+  "connections": {
+    "Visit completed (from backend)": { "main": [[{ "node": "Checked in on site?", "type": "main", "index": 0 }]] },
+    "Checked in on site?": { "main": [[{ "node": "Email property manager", "type": "main", "index": 0 }], [{ "node": "Alert office (off-site check-in)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
